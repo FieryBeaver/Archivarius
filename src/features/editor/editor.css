@@ -824,7 +824,12 @@
   display: flex;
   align-items: center;
   flex-shrink: 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  transition: background-color var(--t-fast) var(--ease);
 }
+/* The whole tab (label + eye + ×) is one hover target, so the highlight spans its icons too. */
+.doc-tab:hover { background: var(--hover); }
+.doc-tab:hover .doc-tab-btn { color: var(--text); }
 .doc-tab::after {
   content: '';
   position: absolute;
@@ -861,7 +866,8 @@
   border: none;
   border-radius: var(--radius-sm) var(--radius-sm) 0 0;
 }
-.doc-tab-btn:hover { color: var(--text); background: var(--hover); }
+/* The tab wrapper carries the hover fill; the label stays transparent (overrides the global button:hover). */
+.doc-tab-btn:hover { background: transparent; }
 .doc-tab.active .doc-tab-btn { color: var(--text); }
 
 .doc-tab-input {
