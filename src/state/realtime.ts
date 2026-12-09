@@ -95,6 +95,12 @@ export function bumpPages(ids: Iterable<string>) {
   })
 }
 
+/** This tab installed/removed plugins (the scripting API): drop cached lists and refresh plugin views. */
+export function pluginsChangedLocally(projectId: string): void {
+  invalidatePlugins(projectId)
+  bumpVersion('plugins')
+}
+
 function bumpVersion(kind: 'members' | 'plugins') {
   useLive.setState((s) => ({ versions: { ...s.versions, [kind]: s.versions[kind] + 1 } }))
 }

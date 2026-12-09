@@ -1,7 +1,8 @@
 # Archivarius scripting API (`window.archivarius`)
 
-A small JavaScript API for creating and editing notes without clicking through the UI —
-from the browser DevTools console, a bookmarklet, or your own scripts running in the app tab.
+A small JavaScript API for creating and editing notes, adding images and managing plugins
+without clicking through the UI — from the browser DevTools console, a bookmarklet, or your
+own scripts running in the app tab.
 
 It does exactly what the editor does: the same database calls, the same permissions
 (the server's row-level security decides what you may change), `[[links]]` become real
@@ -40,7 +41,8 @@ pages share a title you'll be asked to use the id).
 | `archivarius.world(nameOrId?)` → World (no argument = the open world) | `const w = archivarius.world('Eldoria')` |
 | `world.id()` / `world.info()` | `await w.info()` → `{ id, name }` |
 | `world.notes` — the note functions below, for that world | `await w.notes.list()` |
-| `archivarius.notes` — shortcut for `archivarius.world().notes` | `await archivarius.notes.find('raven')` |
+| `world.images` / `world.plugins` — the [image library](#images) and [plugins](#plugins) of that world | `await w.plugins.installed()` |
+| `archivarius.notes` / `.images` / `.plugins` — shortcuts for the open world | `await archivarius.notes.find('raven')` |
 
 ### Finding and creating notes
 
@@ -73,14 +75,19 @@ Properties (a snapshot, refreshed by every method call): `id`, `title`, `icon`, 
 | `duplicate()` → Note — copies the page **and every page under it** next to it, titled "… copy"; links between the copied pages point at the copies | `const c = await n.duplicate()` |
 | `delete()` — deletes the page **and every page under it** | `await n.delete()` |
 | `refresh()` — re-read title, parent, flags | `await n.refresh()` |
+| `addImage(src, opts?)` → `{ path, url, bytes, compressed }` — uploads an image and adds it at the end (see [Images](#images)) | `await n.addImage(file, { caption: 'The keep', width: 60 })` |
+| `addPluginTab(pluginIdOrName, tabTitle?)` → tab id — a tab hosting an installed plugin (title defaults to the plugin's name) | `await n.addPluginTab('Tracker', 'Party gold')` |
+| `addMapTab(mapIdOrTitle, tabTitle?)` → tab id — a tab showing an existing map page (title defaults to the map's) | `await n.addMapTab('Old Town map')` |
+| `addMapTab({ new: title }, tabTitle?)` → tab id — creates a map page under the note first (like the tab strip's **New map**; `{ new: true }` names it "<note> map"), tab title "Map" | `await n.addMapTab({ new: 'Ravenholm map' })` |
 
 Methods that change something return the note, so you can chain with `await`:
 `await (await n.rename('X')).move(null)`.
 
 Notes about the body:
 
-- Pages with tabs: the API reads and writes the **first document tab** (plugin tabs are
-  skipped and left untouched).
+- Pages with tabs: the API reads and writes the **first document tab** (plugin and map tabs
+  are skipped and left untouched). Adding a tab to a page without tabs turns its body into a
+  tab named "Main" first, as the tab strip does.
 - Only document pages have text; map and timeline pages can be listed, renamed, moved,
   hidden and deleted, but text writes throw.
 - `replace()` works on the Markdown rendering and saves the result back. Images, plugin
@@ -88,6 +95,83 @@ Notes about the body:
   Formatting outside the supported subset (underline, alignment, …) in the rest of the
   note is dropped by a `replace()`. If nothing matches, the note is not touched.
 - `setText()` replaces everything, including images and plugin blocks.
+
+### Images
+
+`note.addImage(src, opts?)` uploads an image to the world's image library and appends it to
+the note; `world.images.add(src, opts?)` only uploads it (it then shows in the editor's image
+library, ready to insert). Both resolve to `{ path, url, bytes, compressed }`.
+
+`src` can be:
+
+- a `File` or `Blob` — e.g. from an `<input type="file">`, a drop, `await (await fetch(url)).blob()`, or a `<canvas>`;
+- a `data:` URL (`data:image/png;base64,…`);
+- an `http(s)://` URL — downloaded with `fetch`. Most sites don't let other sites read their
+  files (CORS), and then the call fails with a message saying so: download the image and
+  pass the file instead.
+
+| Option | Meaning |
+| --- | --- |
+| `caption` | Caption under the image (`addImage` only). |
+| `width` | Percent of the column, 10–100 (default 100; `addImage` only). |
+| `align` | `'left'`, `'center'` (default) or `'right'` (`addImage` only). |
+| `compress` | Leave it out for **automatic**: images over the world's size threshold (Settings → General, default 1 MB) or the 10 MB upload limit are re-encoded (WebP, long edge at most 2048 px) without asking — if compressing doesn't make it smaller, the original is kept. `true` always compresses; `false` never does (the original must then be ≤ 10 MB). GIF and SVG are never re-encoded. |
+
+The bytes must really be an image the editor can show (PNG, JPEG, GIF, WebP, AVIF, BMP or
+SVG — checked from the file's content, not its name or type); inputs over 50 MB are refused.
+`compressed` tells whether the stored file is the compressed copy.
+
+| Call | Example |
+| --- | --- |
+| `images.add(src, { compress? })` → `{ path, url, bytes, compressed }` | `await archivarius.images.add(file)` |
+| `images.list()` → `[{ path, url, name, createdAt }]`, newest first | `(await archivarius.images.list()).length` |
+
+```js
+// An image from a site that allows cross-origin reads, added to a note:
+const n = await archivarius.notes.get('Ravenholm')
+await n.addImage('https://upload.wikimedia.org/wikipedia/commons/3/3f/Placeholder_view_vector.svg', { caption: 'Placeholder', width: 50 })
+
+// Pick a file from disk (run, then choose a file in the dialog):
+const input = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*' })
+input.onchange = async () => console.log(await n.addImage(input.files[0], { align: 'left', width: 40 }))
+input.click()
+
+// Upload without compressing, into the library only:
+await archivarius.images.add(input.files[0], { compress: false })
+```
+
+### Plugins
+
+Everyone can list a world's plugins and browse catalogs; only **owners** can install or remove
+plugins (as in Settings → Plugins) — others get `Permission denied by the server: only owners
+can install plugins`.
+
+| Call | Example |
+| --- | --- |
+| `plugins.installed()` → `[{ id, name, icon, installedAt }]` | `await archivarius.plugins.installed()` |
+| `plugins.providers()` → the world's provider URLs: Official first, then the ones added in Settings → Plugins | `await archivarius.plugins.providers()` |
+| `plugins.catalog(providerUrl?)` → `{ provider, name, description, homepage, plugins: [{ slug, name, version, author, blurb, tags, license, bytes, icon, url }] }` (no argument = the Official registry) | `(await archivarius.plugins.catalog()).plugins.map((p) => p.slug)` |
+| `plugins.install(slugOrUrl, { provider?, name? })` → `{ id, name, icon, installedAt }` | `await archivarius.plugins.install('tracker')` |
+| `plugins.remove(idOrName)` | `await archivarius.plugins.remove('Tracker')` |
+
+- `install('slug')` looks the slug (or the plugin's name) up in the world's providers in order
+  (Official first); `{ provider: 'https://…/index.json' }` searches only that one.
+- `install('https://…/plugin.html')` installs a plugin file directly. It goes through the same
+  checks as the market: https only, at most 256 KB, must be HTML. Its name comes from the URL
+  (`…/tracker/plugin.html` → "tracker") unless you pass `{ name }`.
+- A plugin with the same name can't be installed twice — remove it first or pass `{ name }`.
+- `remove()` works like Settings: tabs and blocks that use the plugin keep their data and show
+  "plugin missing" until a plugin is reconnected to them.
+
+```js
+// Install the Tracker from the market and give a note a tab for it:
+await archivarius.plugins.install('tracker')
+const n = await archivarius.notes.get('Party')
+await n.addPluginTab('Tracker', 'Party gold')
+
+// A note with a new map in a tab:
+await n.addMapTab({ new: 'Party route' })
+```
 
 ### Markdown helpers
 
@@ -138,12 +222,18 @@ javascript:(async()=>{const a=window.archivarius;if(!a){alert('Open Archivarius 
 ## For developers
 
 - In-app code can import the typed API: `src/api/archivarius.ts` exports
-  `createArchivarius()` and the `Archivarius`, `World`, `Notes`, `Note`, `CreateNoteOptions`
-  types; `src/api/browser.ts` installs `window.archivarius` (typed on `Window`).
-- `src/api/markdown.ts` is pure (no DOM, no imports) — tests:
-  `node scripts/test-api-markdown.mjs` (Node ≥ 22.18, which runs `.ts` directly).
-- The core has no React/zustand dependency; it only talks to `src/lib/db.ts`, and the host
-  passes in "which world is open" and a callback after each write. A Node client is possible
+  `createArchivarius()` and the `Archivarius`, `World`, `Notes`, `Note`, `Images`, `Plugins`,
+  `CreateNoteOptions`, `AddImageOptions`, … types; `src/api/browser.ts` installs
+  `window.archivarius` (typed on `Window`).
+- `src/api/markdown.ts` and `src/api/media.ts` (image type sniffing, data: URLs, the
+  compress-or-not decision, image nodes) are pure (no DOM, no imports) — tests:
+  `node scripts/test-api-markdown.mjs`, `node scripts/test-api-media.mjs` (Node ≥ 22.18,
+  which runs `.ts` directly).
+- The core has no React/zustand dependency; it only talks to `src/lib/db.ts` (plus the
+  framework-free image compressor), and the host passes in "which world is open", a callback
+  after each write, and the plugin market module (`host.market`; it validates icons against
+  the React icon set, so it isn't imported by the core). Image compression uses the canvas,
+  so it needs a browser (a host can pass its own `compressImage`). A Node client is possible
   later, but not as-is: `src/lib/supabase.ts` reads Vite's `import.meta.env` and the imports
   are extensionless, so it would need a bundled build (or the Supabase client injected
   instead of imported) plus a sign-in step.

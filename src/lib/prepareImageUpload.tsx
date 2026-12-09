@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { MAP_IMAGE_MAX_BYTES } from './db'
 import { COMPRESS_MAX_EDGE, canCompressImage, compressImage, compressedFile, type CompressedImage } from './imageCompress'
+import { IMAGE_HARD_MAX_BYTES, formatMb, imageWarnBytes, tooBigError } from './imageLimits'
 import type { ProjectPrefs } from './types'
 import './prepareImageUpload.css'
 
@@ -13,28 +13,7 @@ import './prepareImageUpload.css'
  * prefs.autoCompress skips the dialog.
  */
 
-export const DEFAULT_IMAGE_WARN_BYTES = 1024 * 1024
-export const IMAGE_WARN_MIN_BYTES = 0.2 * 1024 * 1024
-/** The bucket's server-side cap (same as map/cover/doc images). */
-export const IMAGE_HARD_MAX_BYTES = MAP_IMAGE_MAX_BYTES
-
 const MB = 1024 * 1024
-
-/** "3.4 MB" / "0.4 MB" (one decimal, at least 0.1). */
-export function formatMb(bytes: number): string {
-  return `${Math.max(0.1, Math.round((bytes / MB) * 10) / 10).toFixed(1)} MB`
-}
-
-/** The effective warn threshold for a world's prefs (clamped to 0.2–10 MB). */
-export function imageWarnBytes(prefs: ProjectPrefs | null | undefined): number {
-  const n = Number(prefs?.imageWarnBytes)
-  if (!Number.isFinite(n) || n <= 0) return DEFAULT_IMAGE_WARN_BYTES
-  return Math.min(IMAGE_HARD_MAX_BYTES, Math.max(IMAGE_WARN_MIN_BYTES, n))
-}
-
-function tooBigError(bytes: number): Error {
-  return new Error(`That image is ${formatMb(bytes)} even after compressing — the limit is ${IMAGE_HARD_MAX_BYTES / MB} MB. Try a smaller image.`)
-}
 
 /**
  * Decides what to upload for `file`. Resolves the File to upload (the original or a compressed

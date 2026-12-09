@@ -4,11 +4,16 @@
  * stores are refreshed explicitly — realtime ignores this tab's own broadcasts.
  */
 import { useEffect } from 'react'
+import * as market from '../features/settings/pluginMarket'
 import { usePages } from '../state/pages'
-import { bumpPages } from '../state/realtime'
+import { bumpPages, pluginsChangedLocally } from '../state/realtime'
 import { createArchivarius, type ApiChange, type Archivarius } from './archivarius'
 
-export type { Archivarius, ApiChange, CreateNoteOptions, ListNotesOptions, Note, Notes, World, WorldInfo } from './archivarius'
+export type {
+  AddImageOptions, Archivarius, ApiChange, Catalog, CatalogPlugin, CreateNoteOptions, Images, InstalledPlugin,
+  InstallPluginOptions, LibraryImage, ListNotesOptions, MapTarget, Note, Notes, Plugins, StoredImage,
+  UploadImageOptions, World, WorldInfo,
+} from './archivarius'
 
 declare global {
   interface Window {
@@ -20,6 +25,11 @@ declare global {
 let openWorldId: string | null = null
 
 async function refreshViews(change: ApiChange): Promise<void> {
+  if (change.kind === 'plugins') {
+    // Plugin pickers / tabs / Settings re-read the list (realtime ignores this tab's own changes).
+    pluginsChangedLocally(change.worldId)
+    return
+  }
   const store = usePages.getState()
   if (store.projectId !== change.worldId) return
   if (change.kind === 'content') {
@@ -39,6 +49,7 @@ export function installScriptingApi(): () => void {
   const api = createArchivarius({
     currentWorldId: () => openWorldId,
     onChange: refreshViews,
+    market,
   })
   window.archivarius = api
   return () => {
