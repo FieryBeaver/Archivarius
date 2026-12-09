@@ -1,9 +1,9 @@
 import { DndContext, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable'
-import { useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { ClickSafeMouseSensor, ClickSafeTouchSensor } from '../../components/dndSensors'
 import Popover from '../../components/Popover'
-import { EyeGlyph, EyeOffGlyph } from '../../components/UiIcons'
+import { EyeGlyph, EyeOffGlyph, TrashGlyph } from '../../components/UiIcons'
 import { VISIBILITIES, VISIBILITY_LABELS, asVisibility, type Visibility } from '../../lib/visibility'
 
 export interface TabItem {
@@ -37,6 +37,10 @@ interface TabBarProps {
 }
 
 const MAX_TITLE = 60
+/** An armed delete reverts on its own when it wasn't armed by a hovering mouse (touch, keyboard, menu). */
+const CONFIRM_MS = 3000
+/** A confirm click this soon after arming is the second half of a double-click, not a decision. */
+const DOUBLE_CLICK_MS = 300
 
 const VISIBILITY_HINTS: Record<Visibility, string> = {
   all: 'Players see this tab',
@@ -64,8 +68,9 @@ function RenameInput({ tab, onDone }: { tab: TabItem; onDone(title: string | nul
 }
 
 /** One draggable tab (horizontal only); click/double-click/right-click keep working below the 5px threshold. */
-function SortableTab({ id, disabled, className, onContextMenu, children }: {
-  id: string; disabled: boolean; className: string; onContextMenu(e: MouseEvent): void; children: ReactNode
+function SortableTab({ id, disabled, className, onContextMenu, onMouseEnter, onMouseLeave, children }: {
+  id: string; disabled: boolean; className: string; onContextMenu(e: MouseEvent): void
+  onMouseEnter(): void; onMouseLeave(): void; children: ReactNode
 }) {
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id, disabled })
   const style = {
@@ -75,6 +80,7 @@ function SortableTab({ id, disabled, className, onContextMenu, children }: {
   // Only the pointer listeners: dnd-kit's `attributes` would turn the wrapper into a role="button".
   return (
     <div ref={setNodeRef} style={style} {...listeners} onContextMenu={onContextMenu}
+      onMouseEnter={onMouseEnter} onMouseLeave={onMouseLeave}
       className={`${className}${isDragging ? ' dragging' : ''}`}>
       {children}
     </div>
@@ -86,7 +92,10 @@ export default function TabBar({
   tabs, activeId, canEdit, canOwnerOnly, renamingId, onSelect, onAdd, onStartRename, onRename, onDelete,
   onSetVisibility, onOpenMap, onMove,
 }: TabBarProps) {
+  // The tab whose trash button is armed: it reads "Delete?" and the next click deletes.
   const [confirmId, setConfirmId] = useState<string | null>(null)
+  const confirmTimer = useRef<number | undefined>(undefined)
+  const armedAt = useRef(0)
   const [menu, setMenu] = useState<{ id: string; anchor: DOMRect } | null>(null)
   const deletable = canEdit && tabs.length > 1
   const menuTab = menu ? tabs.find((t) => t.id === menu.id) ?? null : null
@@ -101,6 +110,29 @@ export default function TabBar({
   // The click that ends a drag must not also select the dropped tab.
   const dragging = useRef(false)
 
+  function disarm() {
+    window.clearTimeout(confirmTimer.current)
+    setConfirmId(null)
+  }
+  /** hovering: armed by a mouse over the tab, so leaving the tab disarms (no timer). */
+  function arm(id: string, hovering: boolean) {
+    window.clearTimeout(confirmTimer.current)
+    setConfirmId(id)
+    armedAt.current = performance.now()
+    if (!hovering) confirmTimer.current = window.setTimeout(() => setConfirmId(null), CONFIRM_MS)
+  }
+  useEffect(() => {
+    if (!confirmId) return
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      window.clearTimeout(confirmTimer.current)
+      setConfirmId(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [confirmId])
+  useEffect(() => () => window.clearTimeout(confirmTimer.current), [])
+
   function onDragEnd({ active, over }: DragEndEvent) {
     setTimeout(() => { dragging.current = false }, 0)
     if (!over || active.id === over.id) return
@@ -113,14 +145,14 @@ export default function TabBar({
   function openMenu(e: MouseEvent, id: string) {
     if (!canEdit) return
     e.preventDefault()
-    setConfirmId(null)
+    disarm()
     setMenu({ id, anchor: new DOMRect(e.clientX, e.clientY, 0, 0) })
   }
 
   return (
     <div className={`doc-tabs${tabs.length ? '' : ' doc-tabs-empty'}`}>
       <DndContext sensors={sensors} collisionDetection={closestCenter}
-        onDragStart={() => { dragging.current = true; setConfirmId(null) }}
+        onDragStart={() => { dragging.current = true; disarm() }}
         onDragEnd={onDragEnd}
         onDragCancel={() => { setTimeout(() => { dragging.current = false }, 0) }}>
       <SortableContext items={tabs.map((t) => t.id)} strategy={horizontalListSortingStrategy}>
@@ -134,18 +166,20 @@ export default function TabBar({
           return (
             <SortableTab key={tab.id} id={tab.id} disabled={!canEdit || renaming || confirming || tabs.length < 2}
               onContextMenu={(e) => openMenu(e, tab.id)}
+              onMouseEnter={() => { if (confirming) window.clearTimeout(confirmTimer.current) }}
+              onMouseLeave={() => { if (confirming) disarm() }}
               className={`doc-tab${active ? ' active' : ''}${confirming ? ' confirming' : ''}${restricted ? ' restricted' : ''}`}>
               {renaming ? (
                 <RenameInput tab={tab} onDone={(title) => onRename(tab.id, title)} />
               ) : (
                 <button type="button" role="tab" aria-selected={active} className="doc-tab-btn"
                   title={canEdit ? `${tab.title} — double-click to rename, drag to move, right-click for options` : tab.title}
-                  onClick={() => { if (dragging.current) return; setConfirmId(null); onSelect(tab.id) }}
+                  onClick={() => { if (dragging.current) return; disarm(); onSelect(tab.id) }}
                   onDoubleClick={() => { if (canEdit) onStartRename(tab.id) }}>
                   {tab.title}
                 </button>
               )}
-              {!renaming && !confirming && (canEdit ? (
+              {!renaming && (canEdit ? (
                 <button type="button" className="doc-tab-eye" data-no-drag aria-pressed={restricted}
                   aria-label={restricted ? `Show tab ${tab.title} to players` : `Hide tab ${tab.title} from players`}
                   title={restricted
@@ -157,17 +191,23 @@ export default function TabBar({
               ) : restricted && (
                 <span className="doc-tab-eye static" title={VISIBILITY_HINTS[vis]}><EyeOffGlyph size={13} /></span>
               ))}
-              {confirming ? (
-                <span className="doc-tab-confirm" data-no-drag role="group" aria-label={`Delete tab ${tab.title}?`}>
-                  <span>Delete?</span>
-                  <button type="button" className="doc-tab-confirm-yes" autoFocus
-                    onKeyDown={(e) => { if (e.key === 'Escape') setConfirmId(null) }}
-                    onClick={() => { setConfirmId(null); onDelete(tab.id) }}>Yes</button>
-                  <button type="button" onClick={() => setConfirmId(null)}>No</button>
-                </span>
-              ) : deletable && !renaming && (
-                <button type="button" className="doc-tab-close" data-no-drag aria-label={`Delete tab ${tab.title}`}
-                  title="Delete tab" onClick={() => setConfirmId(tab.id)}>×</button>
+              {deletable && !renaming && (
+                // One button in both states, so an armed delete keeps focus and its place:
+                // a second click on the same spot confirms.
+                <button type="button" data-no-drag className={`doc-tab-close${confirming ? ' confirming' : ''}`}
+                  aria-label={confirming ? `Confirm deleting tab ${tab.title}` : `Delete tab ${tab.title}`}
+                  title={confirming ? 'Click again to delete this tab (Esc to keep it)' : 'Delete tab'}
+                  onBlur={() => { if (confirming) disarm() }}
+                  onClick={(e) => {
+                    if (!confirming) {
+                      arm(tab.id, (e.nativeEvent as PointerEvent).pointerType === 'mouse')
+                    } else if (performance.now() - armedAt.current >= DOUBLE_CLICK_MS) {
+                      disarm()
+                      onDelete(tab.id)
+                    }
+                  }}>
+                  {confirming ? 'Delete?' : <TrashGlyph size={13} />}
+                </button>
               )}
             </SortableTab>
           )
@@ -225,7 +265,7 @@ export default function TabBar({
             <>
               <div className="popover-sep" role="separator" />
               <button className="popover-item danger" role="menuitem"
-                onClick={() => { setMenu(null); setConfirmId(menuTab.id) }}>
+                onClick={() => { setMenu(null); arm(menuTab.id, false) }}>
                 <span>🗑</span><span>Delete tab</span>
               </button>
             </>

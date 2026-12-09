@@ -891,41 +891,30 @@
   height: 18px;
   margin: 0 4px 0 -6px;
   padding: 0;
-  font-size: 14px;
-  line-height: 1;
   color: var(--muted);
   background: transparent;
   border: none;
   border-radius: 4px;
   opacity: 0;
 }
+.doc-tab-close svg { display: block; }
 .doc-tab:hover .doc-tab-close,
 .doc-tab.active .doc-tab-close,
 .doc-tab-close:focus-visible { opacity: 0.7; }
 .doc-tab-close:hover { opacity: 1; color: var(--danger); background: var(--danger-soft); }
-
-.doc-tab-confirm {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  margin-right: 4px;
-  font-size: var(--fs-xs);
-  color: var(--muted);
-  white-space: nowrap;
-}
-.doc-tab-confirm > span { padding: 0 4px; }
-.doc-tab-confirm button {
-  height: 22px;
+/* Armed: the trash turns into a red "Delete?" in place; the next click on it deletes. */
+.doc-tab-close.confirming,
+.doc-tab:hover .doc-tab-close.confirming {
+  width: auto;
   padding: 0 6px;
   font-size: var(--fs-xs);
-  color: var(--text-dim);
-  background: transparent;
-  border: none;
-  border-radius: 4px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--danger);
+  background: var(--danger-soft);
+  opacity: 1;
 }
-.doc-tab-confirm button:hover { color: var(--text); background: var(--hover); }
-.doc-tab-confirm .doc-tab-confirm-yes { color: var(--danger); }
-.doc-tab-confirm .doc-tab-confirm-yes:hover { color: var(--danger); background: var(--danger-soft); }
+.doc-tab-close.confirming:hover { box-shadow: inset 0 0 0 1px var(--danger); }
 
 .doc-tab-add {
   flex-shrink: 0;
@@ -1073,7 +1062,7 @@
   .doc-tab-close { width: 28px; height: 28px; opacity: 0.6; }
   .doc-tab-add { height: 36px; min-width: 36px; }
   .doc-tab-eye { width: 28px; height: 28px; opacity: 0.6; }
-  .doc-tab-confirm button { height: 32px; padding: 0 10px; }
+  .doc-tab-close.confirming { padding: 0 10px; }
 }
 
 /* ---------- selection context menu (v0.9) ---------- */
