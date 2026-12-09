@@ -1,11 +1,12 @@
 import {
-  DndContext, MouseSensor, TouchSensor, closestCenter, useSensor, useSensors,
+  DndContext, closestCenter, useSensor, useSensors,
   type DragEndEvent, type DragMoveEvent, type DragOverEvent, type DragStartEvent,
 } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import * as db from '../../lib/db'
+import { ClickSafeMouseSensor, ClickSafeTouchSensor } from '../dndSensors'
 import type { Page, PageKind, PageTemplate } from '../../lib/types'
 import { useAuth } from '../../state/auth'
 import { ancestorIds, buildTree, descendantIds, flattenTree } from '../../state/pageTree'
@@ -64,9 +65,10 @@ export default function PageTree({ projectId, onNavigate, filter }: PageTreeProp
   const [error, setError] = useState<string | null>(null)
   // Mouse drags start after a small move; touch drags need a 250ms press so swipes still scroll the tree.
   // (PointerSensor would also claim touch pointers and turn every scroll into a drag.)
+  // Presses on the row's buttons (chevron, eye, ⋯) and its portaled menus never start a drag.
   const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+    useSensor(ClickSafeMouseSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(ClickSafeTouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
   )
 
   const query = filter?.trim().toLowerCase() ?? ''

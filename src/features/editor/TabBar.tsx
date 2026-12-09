@@ -1,8 +1,7 @@
-import {
-  DndContext, MouseSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent,
-} from '@dnd-kit/core'
+import { DndContext, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable'
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { ClickSafeMouseSensor, ClickSafeTouchSensor } from '../../components/dndSensors'
 import Popover from '../../components/Popover'
 import { EyeGlyph, EyeOffGlyph } from '../../components/UiIcons'
 import { VISIBILITIES, VISIBILITY_LABELS, asVisibility, type Visibility } from '../../lib/visibility'
@@ -93,10 +92,11 @@ export default function TabBar({
   const menuTab = menu ? tabs.find((t) => t.id === menu.id) ?? null : null
   const menuIndex = menuTab ? tabs.indexOf(menuTab) : -1
   // Same activation as the sidebar tree: mouse after a 5px move, touch after a 250ms press
-  // (so swiping the strip still scrolls it).
+  // (so swiping the strip still scrolls it). Only the label drags: a press on the eye or the
+  // delete control is always a click, even when the pointer wobbles past the threshold.
   const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+    useSensor(ClickSafeMouseSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(ClickSafeTouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
   )
   // The click that ends a drag must not also select the dropped tab.
   const dragging = useRef(false)
@@ -146,7 +146,7 @@ export default function TabBar({
                 </button>
               )}
               {!renaming && !confirming && (canEdit ? (
-                <button type="button" className="doc-tab-eye" aria-pressed={restricted}
+                <button type="button" className="doc-tab-eye" data-no-drag aria-pressed={restricted}
                   aria-label={restricted ? `Show tab ${tab.title} to players` : `Hide tab ${tab.title} from players`}
                   title={restricted
                     ? `${VISIBILITY_HINTS[vis]} — click to show to everyone (right-click for more)`
@@ -158,7 +158,7 @@ export default function TabBar({
                 <span className="doc-tab-eye static" title={VISIBILITY_HINTS[vis]}><EyeOffGlyph size={13} /></span>
               ))}
               {confirming ? (
-                <span className="doc-tab-confirm" role="group" aria-label={`Delete tab ${tab.title}?`}>
+                <span className="doc-tab-confirm" data-no-drag role="group" aria-label={`Delete tab ${tab.title}?`}>
                   <span>Delete?</span>
                   <button type="button" className="doc-tab-confirm-yes" autoFocus
                     onKeyDown={(e) => { if (e.key === 'Escape') setConfirmId(null) }}
@@ -166,7 +166,7 @@ export default function TabBar({
                   <button type="button" onClick={() => setConfirmId(null)}>No</button>
                 </span>
               ) : deletable && !renaming && (
-                <button type="button" className="doc-tab-close" aria-label={`Delete tab ${tab.title}`}
+                <button type="button" className="doc-tab-close" data-no-drag aria-label={`Delete tab ${tab.title}`}
                   title="Delete tab" onClick={() => setConfirmId(tab.id)}>×</button>
               )}
             </SortableTab>

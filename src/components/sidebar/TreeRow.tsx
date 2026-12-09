@@ -68,7 +68,7 @@ export default function TreeRow(props: Props) {
         setPopup({ kind: 'menu', anchor: new DOMRect(e.clientX, e.clientY, 0, 0) })
       }}>
       <button className={`tree-chevron${row.childCount ? '' : ' hidden'}${expanded ? ' open' : ''}`}
-        aria-label={expanded ? 'Collapse' : 'Expand'} tabIndex={-1}
+        data-no-drag={row.childCount ? true : undefined} aria-label={expanded ? 'Collapse' : 'Expand'} tabIndex={-1}
         onClick={(e) => { e.stopPropagation(); props.onToggle() }}>
         ›
       </button>
@@ -91,7 +91,7 @@ export default function TreeRow(props: Props) {
         <span className="tree-secret" title="Secret — hidden from others"><EyeOffGlyph /></span>
       )}
 
-      {canEdit && <span className="tree-actions">
+      {canEdit && <span className="tree-actions" data-no-drag>
         {props.canSecret && (
           <button className={`tree-action tree-secret-toggle${row.page.is_secret ? ' on' : ''}`}
             aria-pressed={row.page.is_secret}
